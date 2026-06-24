@@ -28,6 +28,7 @@ import concurrent.futures
 import time
 
 from openai import AzureOpenAI, OpenAI
+from openai import RateLimitError as OpenAIRateLimitError
 from anthropic import AnthropicBedrock, RateLimitError
 from openai.types.chat import (
     ChatCompletionMessage,
@@ -103,7 +104,7 @@ def fetch_with_retries(
                     )
 
             return completion
-        except RateLimitError as e:
+        except (RateLimitError, OpenAIRateLimitError) as e:
             if attempt < max_retries - 1:
                 wait_time = 10**attempt
                 print(
@@ -267,17 +268,22 @@ def main():
         or "anthropic" in args.target_model_name_or_path.lower()
     ):
         if "gpt" in args.target_model_name_or_path.lower():
-            env_name = args.target_model_name_or_path.upper().replace("-", "_")
-            api_version = os.environ[f"{env_name}_AZURE_API_VERSION"]
-            api_key = os.environ[f"{env_name}_API_KEY"]
-            endpoint = os.environ[f"{env_name}_ENDPOINT"]
-            endpoint = f"https://{endpoint}"
             model_name = f"{args.target_model_name_or_path}"
-            client = AzureOpenAI(
-                api_version=api_version,
-                api_key=api_key,
-                azure_endpoint=endpoint,
-            )
+            if os.environ.get("OPENAI_API_KEY"):
+                # Standard OpenAI API
+                client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+            else:
+                # Azure OpenAI
+                env_name = args.target_model_name_or_path.upper().replace("-", "_")
+                api_version = os.environ[f"{env_name}_AZURE_API_VERSION"]
+                api_key = os.environ[f"{env_name}_API_KEY"]
+                endpoint = os.environ[f"{env_name}_ENDPOINT"]
+                endpoint = f"https://{endpoint}"
+                client = AzureOpenAI(
+                    api_version=api_version,
+                    api_key=api_key,
+                    azure_endpoint=endpoint,
+                )
         elif "gemini" in args.target_model_name_or_path.lower():
             api_key = os.environ["GEMINI_API_KEY"]
             model_name = f"{args.target_model_name_or_path}"
